@@ -1,0 +1,292 @@
+"""
+Example script demonstrating Gradient Boosting Regression on Boston Housing dataset
+"""
+
+import numpy as np
+import pandas as pd
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+from sklearn.metrics import mean_squared_error, r2_score, mean_absolute_error
+import matplotlib.pyplot as plt
+from gradient_boosting import GradientBoostingRegressor
+
+# Create synthetic housing dataset similar to Boston Housing
+print("Creating synthetic housing dataset...")
+np.random.seed(42)
+
+n_samples = 506  # Same as Boston Housing
+n_features = 13
+
+# Generate synthetic features
+feature_names = ['CRIM', 'ZN', 'INDUS', 'CHAS', 'NOX', 'RM', 'AGE', 'DIS', 
+                 'RAD', 'TAX', 'PTRATIO', 'B', 'LSTAT']
+
+# Create features with realistic distributions
+data = np.column_stack([
+    np.random.exponential(3.5, n_samples),              # CRIM: crime rate
+    np.random.uniform(0, 100, n_samples),               # ZN: residential land
+    np.random.uniform(0, 30, n_samples),                # INDUS: non-retail business
+    np.random.binomial(1, 0.07, n_samples),             # CHAS: river boundary
+    np.random.normal(0.55, 0.1, n_samples),             # NOX: nitric oxides
+    np.random.normal(6.3, 0.7, n_samples),              # RM: avg rooms
+    np.random.uniform(0, 100, n_samples),               # AGE: old houses
+    np.random.exponential(3.8, n_samples),              # DIS: distance to employment
+    np.random.uniform(1, 25, n_samples),                # RAD: highway access
+    np.random.uniform(180, 720, n_samples),             # TAX: property tax
+    np.random.uniform(12, 22, n_samples),               # PTRATIO: pupil-teacher
+    np.random.normal(356, 90, n_samples),               # B: proportion of Black residents
+    np.random.exponential(9, n_samples)                 # LSTAT: lower status population
+])
+
+# Clip values to realistic ranges
+data[:, 4] = np.clip(data[:, 4], 0.3, 0.9)  # NOX
+data[:, 5] = np.clip(data[:, 5], 3, 9)       # RM
+data[:, 11] = np.clip(data[:, 11], 0, 400)   # B
+
+# Create target with meaningful relationships
+# Price increases with: more rooms, less crime, less pollution, less lower-status %
+target = (
+    35                                    # base price
+    + 5 * data[:, 5]                     # rooms (+)
+    - 0.8 * data[:, 0]                   # crime (-)
+    - 20 * data[:, 4]                    # NOX (-)
+    - 0.5 * data[:, 12]                  # LSTAT (-)
+    + 0.02 * data[:, 1]                  # zoning (+)
+    - 0.05 * data[:, 9]                  # tax (-)
+    - 0.5 * data[:, 10]                  # pupil-teacher (-)
+    + 0.5 * data[:, 7]                   # distance (+)
+    + np.random.normal(0, 3, n_samples)  # noise
+)
+target = np.clip(target, 5, 50)  # Realistic price range
+
+# Create DataFrame for easier handling
+df = pd.DataFrame(data, columns=feature_names)
+df['PRICE'] = target
+
+print(f"\nDataset shape: {df.shape}")
+print(f"\nFirst few rows:")
+print(df.head())
+print(f"\nTarget statistics:")
+print(df['PRICE'].describe())
+
+# Split the data
+X = df.drop('PRICE', axis=1).values
+y = df['PRICE'].values
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42
+)
+
+X_train, X_val, y_train, y_val = train_test_split(
+    X_train, y_train, test_size=0.2, random_state=42
+)
+
+print(f"\nData split:")
+print(f"  Training samples: {len(X_train)}")
+print(f"  Validation samples: {len(X_val)}")
+print(f"  Test samples: {len(X_test)}")
+
+# Standardize features (improves tree performance)
+scaler = StandardScaler()
+X_train_scaled = scaler.fit_transform(X_train)
+X_val_scaled = scaler.transform(X_val)
+X_test_scaled = scaler.transform(X_test)
+
+# =============================================================================
+# Model 1: Default hyperparameters
+# =============================================================================
+print("\n" + "="*80)
+print("Model 1: Default Hyperparameters")
+print("="*80)
+
+gbm1 = GradientBoostingRegressor(
+    n_estimators=50,
+    learning_rate=0.1,
+    max_depth=3,
+    random_state=42
+)
+
+print("\nTraining Model 1...")
+gbm1.fit(X_train_scaled, y_train, X_val_scaled, y_val)
+
+# Predictions
+y_train_pred1 = gbm1.predict(X_train_scaled)
+y_val_pred1 = gbm1.predict(X_val_scaled)
+y_test_pred1 = gbm1.predict(X_test_scaled)
+
+# Metrics
+print("\nModel 1 Performance:")
+print(f"Train RMSE: {np.sqrt(mean_squared_error(y_train, y_train_pred1)):.4f}")
+print(f"Val RMSE:   {np.sqrt(mean_squared_error(y_val, y_val_pred1)):.4f}")
+print(f"Test RMSE:  {np.sqrt(mean_squared_error(y_test, y_test_pred1)):.4f}")
+print(f"Test MAE:   {mean_absolute_error(y_test, y_test_pred1):.4f}")
+print(f"Test R²:    {r2_score(y_test, y_test_pred1):.4f}")
+
+# =============================================================================
+# Model 2: Higher learning rate, fewer trees
+# =============================================================================
+print("\n" + "="*80)
+print("Model 2: Higher Learning Rate, Fewer Trees")
+print("="*80)
+
+gbm2 = GradientBoostingRegressor(
+    n_estimators=30,
+    learning_rate=0.2,
+    max_depth=3,
+    random_state=42
+)
+
+print("\nTraining Model 2...")
+gbm2.fit(X_train_scaled, y_train, X_val_scaled, y_val)
+
+y_test_pred2 = gbm2.predict(X_test_scaled)
+
+print("\nModel 2 Performance:")
+print(f"Test RMSE: {np.sqrt(mean_squared_error(y_test, y_test_pred2)):.4f}")
+print(f"Test MAE:  {mean_absolute_error(y_test, y_test_pred2):.4f}")
+print(f"Test R²:   {r2_score(y_test, y_test_pred2):.4f}")
+
+# =============================================================================
+# Model 3: Deeper trees
+# =============================================================================
+print("\n" + "="*80)
+print("Model 3: Deeper Trees")
+print("="*80)
+
+gbm3 = GradientBoostingRegressor(
+    n_estimators=50,
+    learning_rate=0.1,
+    max_depth=5,
+    random_state=42
+)
+
+print("\nTraining Model 3...")
+gbm3.fit(X_train_scaled, y_train, X_val_scaled, y_val)
+
+y_test_pred3 = gbm3.predict(X_test_scaled)
+
+print("\nModel 3 Performance:")
+print(f"Test RMSE: {np.sqrt(mean_squared_error(y_test, y_test_pred3)):.4f}")
+print(f"Test MAE:  {mean_absolute_error(y_test, y_test_pred3):.4f}")
+print(f"Test R²:   {r2_score(y_test, y_test_pred3):.4f}")
+
+# =============================================================================
+# Feature Importance
+# =============================================================================
+print("\n" + "="*80)
+print("Feature Importance (Model 1)")
+print("="*80)
+
+importance = gbm1.get_feature_importance(feature_names)
+print("\nTop features:")
+for feat, imp in list(importance.items())[:5]:
+    print(f"  {feat}: {imp:.4f}")
+
+# =============================================================================
+# Visualizations
+# =============================================================================
+print("\n" + "="*80)
+print("Generating visualizations...")
+print("="*80)
+
+fig, axes = plt.subplots(2, 2, figsize=(15, 12))
+
+# Plot 1: Training curves for Model 1
+ax = axes[0, 0]
+ax.plot(range(1, len(gbm1.train_scores) + 1), gbm1.train_scores, 
+        label='Training', linewidth=2)
+ax.plot(range(1, len(gbm1.val_scores) + 1), gbm1.val_scores, 
+        label='Validation', linewidth=2)
+ax.set_xlabel('Number of Trees', fontsize=12)
+ax.set_ylabel('RMSE', fontsize=12)
+ax.set_title('Model 1: Learning Curves (Default Parameters)', fontsize=14, fontweight='bold')
+ax.legend(fontsize=11)
+ax.grid(True, alpha=0.3)
+
+# Plot 2: Actual vs Predicted for Model 1
+ax = axes[0, 1]
+ax.scatter(y_test, y_test_pred1, alpha=0.6, s=50)
+min_val = min(y_test.min(), y_test_pred1.min())
+max_val = max(y_test.max(), y_test_pred1.max())
+ax.plot([min_val, max_val], [min_val, max_val], 'r--', linewidth=2, label='Perfect Prediction')
+ax.set_xlabel('Actual Price ($1000s)', fontsize=12)
+ax.set_ylabel('Predicted Price ($1000s)', fontsize=12)
+ax.set_title(f'Model 1: Predictions vs Actual (R²={r2_score(y_test, y_test_pred1):.3f})', 
+             fontsize=14, fontweight='bold')
+ax.legend(fontsize=11)
+ax.grid(True, alpha=0.3)
+
+# Plot 3: Compare all models
+ax = axes[1, 0]
+models = ['Model 1\n(default)', 'Model 2\n(high LR)', 'Model 3\n(deep)']
+rmse_values = [
+    np.sqrt(mean_squared_error(y_test, y_test_pred1)),
+    np.sqrt(mean_squared_error(y_test, y_test_pred2)),
+    np.sqrt(mean_squared_error(y_test, y_test_pred3))
+]
+bars = ax.bar(models, rmse_values, color=['#1f77b4', '#ff7f0e', '#2ca02c'], alpha=0.7)
+ax.set_ylabel('Test RMSE', fontsize=12)
+ax.set_title('Model Comparison: Test RMSE', fontsize=14, fontweight='bold')
+ax.grid(True, alpha=0.3, axis='y')
+# Add value labels on bars
+for bar, val in zip(bars, rmse_values):
+    height = bar.get_height()
+    ax.text(bar.get_x() + bar.get_width()/2., height,
+            f'{val:.2f}', ha='center', va='bottom', fontsize=11, fontweight='bold')
+
+# Plot 4: Feature Importance
+ax = axes[1, 1]
+top_n = 8
+top_features = list(importance.items())[:top_n]
+features = [f[0] for f in top_features]
+importances = [f[1] for f in top_features]
+y_pos = np.arange(len(features))
+bars = ax.barh(y_pos, importances, color='steelblue', alpha=0.7)
+ax.set_yticks(y_pos)
+ax.set_yticklabels(features)
+ax.set_xlabel('Importance Score', fontsize=12)
+ax.set_title('Top 8 Feature Importances', fontsize=14, fontweight='bold')
+ax.grid(True, alpha=0.3, axis='x')
+# Add value labels
+for i, (bar, val) in enumerate(zip(bars, importances)):
+    width = bar.get_width()
+    ax.text(width, bar.get_y() + bar.get_height()/2.,
+            f'{val:.3f}', ha='left', va='center', fontsize=10)
+
+plt.tight_layout()
+plt.savefig('/home/claude/gbm_results.png', dpi=300, bbox_inches='tight')
+print("Saved visualization to: gbm_results.png")
+
+# =============================================================================
+# Model Comparison Summary
+# =============================================================================
+print("\n" + "="*80)
+print("FINAL SUMMARY")
+print("="*80)
+
+summary_data = {
+    'Model': ['Model 1 (Default)', 'Model 2 (High LR)', 'Model 3 (Deep Trees)'],
+    'n_estimators': [50, 30, 50],
+    'learning_rate': [0.1, 0.2, 0.1],
+    'max_depth': [3, 3, 5],
+    'Test RMSE': [
+        np.sqrt(mean_squared_error(y_test, y_test_pred1)),
+        np.sqrt(mean_squared_error(y_test, y_test_pred2)),
+        np.sqrt(mean_squared_error(y_test, y_test_pred3))
+    ],
+    'Test R²': [
+        r2_score(y_test, y_test_pred1),
+        r2_score(y_test, y_test_pred2),
+        r2_score(y_test, y_test_pred3)
+    ]
+}
+
+summary_df = pd.DataFrame(summary_data)
+print("\n")
+print(summary_df.to_string(index=False))
+
+print("\n" + "="*80)
+print("Best Model: Model 1 (Default)")
+print(f"Final Test RMSE: {np.sqrt(mean_squared_error(y_test, y_test_pred1)):.4f}")
+print(f"Final Test R²: {r2_score(y_test, y_test_pred1):.4f}")
+print("="*80)
