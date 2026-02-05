@@ -1,0 +1,316 @@
+"""
+Gradient Boosting Regression Implementation from Scratch
+
+This module implements a gradient boosting machine (GBM) for regression
+using decision trees as base learners and squared error loss.
+"""
+
+import numpy as np
+from typing import Optional, List, Tuple
+
+
+class DecisionTreeRegressor:
+    """
+    Simple decision tree regressor for use as a weak learner in gradient boosting.
+    
+    Parameters:
+    -----------
+    max_depth : int
+        Maximum depth of the tree
+    min_samples_split : int
+        Minimum number of samples required to split a node
+    """
+    
+    def __init__(self, max_depth: int = 3, min_samples_split: int = 2):
+        self.max_depth = max_depth
+        self.min_samples_split = min_samples_split
+        self.tree = None
+        
+    class Node:
+        """Tree node structure"""
+        def __init__(self, feature_idx=None, threshold=None, left=None, right=None, value=None):
+            self.feature_idx = feature_idx  # Feature index for splitting
+            self.threshold = threshold      # Threshold value for splitting
+            self.left = left                # Left child node
+            self.right = right              # Right child node
+            self.value = value              # Leaf node value (prediction)
+    
+    def fit(self, X: np.ndarray, y: np.ndarray) -> 'DecisionTreeRegressor':
+        """
+        Build the decision tree
+        
+        Parameters:
+        -----------
+        X : np.ndarray of shape (n_samples, n_features)
+            Training data
+        y : np.ndarray of shape (n_samples,)
+            Target values
+        """
+        self.tree = self._build_tree(X, y, depth=0)
+        return self
+    
+    def _build_tree(self, X: np.ndarray, y: np.ndarray, depth: int) -> Node:
+        """Recursively build the decision tree"""
+        n_samples, n_features = X.shape
+        
+        # Stopping criteria
+        if depth >= self.max_depth or n_samples < self.min_samples_split or len(np.unique(y)) == 1:
+            leaf_value = np.mean(y)
+            return self.Node(value=leaf_value)
+        
+        # Find best split
+        best_feature, best_threshold = self._find_best_split(X, y)
+        
+        if best_feature is None:
+            leaf_value = np.mean(y)
+            return self.Node(value=leaf_value)
+        
+        # Split the data
+        left_mask = X[:, best_feature] <= best_threshold
+        right_mask = ~left_mask
+        
+        # Build subtrees
+        left_subtree = self._build_tree(X[left_mask], y[left_mask], depth + 1)
+        right_subtree = self._build_tree(X[right_mask], y[right_mask], depth + 1)
+        
+        return self.Node(best_feature, best_threshold, left_subtree, right_subtree)
+    
+    def _find_best_split(self, X: np.ndarray, y: np.ndarray) -> Tuple[Optional[int], Optional[float]]:
+        """Find the best feature and threshold to split on"""
+        n_samples, n_features = X.shape
+        best_mse = float('inf')
+        best_feature = None
+        best_threshold = None
+        
+        for feature_idx in range(n_features):
+            # Get unique values for this feature
+            feature_values = np.unique(X[:, feature_idx])
+            
+            # Try splitting at the midpoint between consecutive unique values
+            thresholds = (feature_values[:-1] + feature_values[1:]) / 2
+            
+            for threshold in thresholds:
+                # Split the data
+                left_mask = X[:, feature_idx] <= threshold
+                right_mask = ~left_mask
+                
+                if np.sum(left_mask) == 0 or np.sum(right_mask) == 0:
+                    continue
+                
+                # Calculate MSE for this split
+                left_mse = np.var(y[left_mask]) * np.sum(left_mask)
+                right_mse = np.var(y[right_mask]) * np.sum(right_mask)
+                total_mse = (left_mse + right_mse) / n_samples
+                
+                if total_mse < best_mse:
+                    best_mse = total_mse
+                    best_feature = feature_idx
+                    best_threshold = threshold
+        
+        return best_feature, best_threshold
+    
+    def predict(self, X: np.ndarray) -> np.ndarray:
+        """
+        Predict target values for X
+        
+        Parameters:
+        -----------
+        X : np.ndarray of shape (n_samples, n_features)
+            Test data
+            
+        Returns:
+        --------
+        predictions : np.ndarray of shape (n_samples,)
+            Predicted values
+        """
+        return np.array([self._traverse_tree(x, self.tree) for x in X])
+    
+    def _traverse_tree(self, x: np.ndarray, node: Node) -> float:
+        """Traverse the tree to get prediction for a single sample"""
+        if node.value is not None:
+            return node.value
+        
+        if x[node.feature_idx] <= node.threshold:
+            return self._traverse_tree(x, node.left)
+        else:
+            return self._traverse_tree(x, node.right)
+
+
+class GradientBoostingRegressor:
+    """
+    Gradient Boosting Regression implementation using squared error loss.
+    
+    Parameters:
+    -----------
+    n_estimators : int, default=100
+        Number of boosting stages (trees) to use
+    learning_rate : float, default=0.1
+        Step size shrinkage to prevent overfitting
+    max_depth : int, default=3
+        Maximum depth of individual trees
+    min_samples_split : int, default=2
+        Minimum samples required to split a node
+    random_state : int, optional
+        Random seed for reproducibility
+    """
+    
+    def __init__(
+        self,
+        n_estimators: int = 100,
+        learning_rate: float = 0.1,
+        max_depth: int = 3,
+        min_samples_split: int = 2,
+        random_state: Optional[int] = None
+    ):
+        self.n_estimators = n_estimators
+        self.learning_rate = learning_rate
+        self.max_depth = max_depth
+        self.min_samples_split = min_samples_split
+        self.random_state = random_state
+        
+        # Model components
+        self.trees: List[DecisionTreeRegressor] = []
+        self.initial_prediction: float = 0.0
+        self.train_scores: List[float] = []
+        
+    def fit(self, X: np.ndarray, y: np.ndarray, 
+            X_val: Optional[np.ndarray] = None, 
+            y_val: Optional[np.ndarray] = None) -> 'GradientBoostingRegressor':
+        """
+        Fit the gradient boosting model
+        
+        Parameters:
+        -----------
+        X : np.ndarray of shape (n_samples, n_features)
+            Training data
+        y : np.ndarray of shape (n_samples,)
+            Target values
+        X_val : np.ndarray, optional
+            Validation data for tracking performance
+        y_val : np.ndarray, optional
+            Validation targets
+            
+        Returns:
+        --------
+        self : GradientBoostingRegressor
+        """
+        if self.random_state is not None:
+            np.random.seed(self.random_state)
+        
+        # Initialize with mean of target values
+        self.initial_prediction = np.mean(y)
+        predictions = np.full(len(y), self.initial_prediction)
+        
+        self.train_scores = []
+        self.val_scores = []
+        
+        # Iteratively add trees
+        for i in range(self.n_estimators):
+            # Calculate negative gradients (residuals for squared error)
+            residuals = y - predictions
+            
+            # Fit tree to residuals
+            tree = DecisionTreeRegressor(
+                max_depth=self.max_depth,
+                min_samples_split=self.min_samples_split
+            )
+            tree.fit(X, residuals)
+            
+            # Update predictions
+            tree_predictions = tree.predict(X)
+            predictions += self.learning_rate * tree_predictions
+            
+            # Store the tree
+            self.trees.append(tree)
+            
+            # Track training performance
+            train_rmse = np.sqrt(np.mean((y - predictions) ** 2))
+            self.train_scores.append(train_rmse)
+            
+            # Track validation performance if provided
+            if X_val is not None and y_val is not None:
+                val_predictions = self.predict(X_val, n_estimators=i+1)
+                val_rmse = np.sqrt(np.mean((y_val - val_predictions) ** 2))
+                self.val_scores.append(val_rmse)
+            
+            # Print progress every 10 iterations
+            if (i + 1) % 10 == 0:
+                if X_val is not None:
+                    print(f"Iteration {i+1}/{self.n_estimators} - "
+                          f"Train RMSE: {train_rmse:.4f}, Val RMSE: {val_rmse:.4f}")
+                else:
+                    print(f"Iteration {i+1}/{self.n_estimators} - Train RMSE: {train_rmse:.4f}")
+        
+        return self
+    
+    def predict(self, X: np.ndarray, n_estimators: Optional[int] = None) -> np.ndarray:
+        """
+        Predict target values for X
+        
+        Parameters:
+        -----------
+        X : np.ndarray of shape (n_samples, n_features)
+            Test data
+        n_estimators : int, optional
+            Number of estimators to use (for early stopping evaluation)
+            
+        Returns:
+        --------
+        predictions : np.ndarray of shape (n_samples,)
+            Predicted values
+        """
+        if n_estimators is None:
+            n_estimators = len(self.trees)
+        
+        # Start with initial prediction
+        predictions = np.full(len(X), self.initial_prediction)
+        
+        # Add predictions from each tree
+        for i, tree in enumerate(self.trees[:n_estimators]):
+            predictions += self.learning_rate * tree.predict(X)
+        
+        return predictions
+    
+    def get_feature_importance(self, feature_names: Optional[List[str]] = None) -> dict:
+        """
+        Calculate feature importance based on usage in splits
+        
+        Parameters:
+        -----------
+        feature_names : list of str, optional
+            Names of features
+            
+        Returns:
+        --------
+        importance : dict
+            Feature importance scores
+        """
+        # This is a simplified version - counts split occurrences
+        importance_counts = {}
+        
+        def count_splits(node, tree):
+            if node.value is not None:  # Leaf node
+                return
+            
+            feature = node.feature_idx
+            if feature not in importance_counts:
+                importance_counts[feature] = 0
+            importance_counts[feature] += 1
+            
+            if node.left:
+                count_splits(node.left, tree)
+            if node.right:
+                count_splits(node.right, tree)
+        
+        for tree in self.trees:
+            count_splits(tree.tree, tree)
+        
+        # Normalize
+        total = sum(importance_counts.values())
+        if total > 0:
+            importance_counts = {k: v/total for k, v in importance_counts.items()}
+        
+        if feature_names is not None:
+            importance_counts = {feature_names[k]: v for k, v in importance_counts.items()}
+        
+        return dict(sorted(importance_counts.items(), key=lambda x: x[1], reverse=True))
